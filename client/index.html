@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <title>Android Arena</title>
+    <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+    <div class="app-shell">
+        <canvas id="gameCanvas"></canvas>
+
+        <div class="safe-layer ui-layer">
+            <header class="top-bar card">
+                <div>
+                    <div class="eyebrow" id="statusLabel"></div>
+                    <h1 id="screenTitle"></h1>
+                </div>
+                <div class="header-actions">
+                    <select id="languageSelect" class="lang-select">
+                        <option value="zh">中文</option>
+                        <option value="en">English</option>
+                        <option value="ja">日本語</option>
+                        <option value="ko">한국어</option>
+                    </select>
+                    <button id="pauseButton" class="ghost-button">Pause</button>
+                </div>
+            </header>
+
+            <aside class="hud-panel card" id="hudPanel">
+                <div class="hud-grid">
+                    <div><span class="label" data-i18n="hudHealth"></span><strong id="hudHealth">100 / 100</strong></div>
+                    <div><span class="label" data-i18n="hudLevel"></span><strong id="hudLevel">1</strong></div>
+                    <div><span class="label" data-i18n="hudKills"></span><strong id="hudKills">0</strong></div>
+                    <div><span class="label" data-i18n="hudRank"></span><strong id="hudRank">#1</strong></div>
+                    <div><span class="label" data-i18n="hudPlayers"></span><strong id="hudPlayers">1 / 12</strong></div>
+                    <div><span class="label" data-i18n="hudTimer"></span><strong id="hudTimer">00:00</strong></div>
+                    <div><span class="label" data-i18n="hudMap"></span><strong id="hudMap"></strong></div>
+                    <div><span class="label" data-i18n="hudState"></span><strong id="hudState"></strong></div>
+                </div>
+            </aside>
+
+            <main class="center-stack">
+                <section class="card modal menu-screen" id="menuScreen">
+                    <p class="eyebrow" id="protocolBadge"></p>
+                    <h2 data-i18n="title"></h2>
+                    <p class="subcopy" data-i18n="subtitle"></p>
+                    <p class="subcopy" data-i18n="connectHint"></p>
+                    <div class="server-row">
+                        <input id="serverUrlInput" type="text" autocomplete="off">
+                        <button id="connectButton" class="ghost-button" data-i18n="connectServer"></button>
+                    </div>
+                    <div class="weapon-grid" id="weaponGrid"></div>
+                    <div class="action-row">
+                        <button id="startOfflineButton" class="primary-button" data-i18n="startOffline"></button>
+                        <button id="startOnlineButton" class="secondary-button" data-i18n="startOnline"></button>
+                    </div>
+                    <section class="current-room-panel hidden" id="currentRoomPanel">
+                        <div class="panel-head compact">
+                            <h3 data-i18n="currentRoomTitle"></h3>
+                            <div class="room-owner-badges" id="currentRoomBadges"></div>
+                        </div>
+                        <div id="currentRoomSummary" class="current-room-summary"></div>
+                        <div class="action-row current-room-actions">
+                            <button id="startRoomButton" class="primary-button" data-i18n="startRoom"></button>
+                            <button id="leaveRoomButton" class="ghost-button" data-i18n="leaveRoom"></button>
+                        </div>
+                    </section>
+                    <div class="lobby-grid">
+                        <section class="list-panel">
+                            <div class="panel-head">
+                                <h3 data-i18n="availableRooms"></h3>
+                                <button id="refreshRoomsButton" class="ghost-button" data-i18n="refreshRooms"></button>
+                            </div>
+                            <div class="server-row room-tools-row">
+                                <input id="roomNameInput" type="text" autocomplete="off">
+                                <button id="createRoomButton" class="secondary-button" data-i18n="createRoom"></button>
+                            </div>
+                            <div id="roomList" class="room-list"></div>
+                        </section>
+                        <section class="list-panel">
+                            <div class="panel-head">
+                                <h3 data-i18n="leaderboardTitle"></h3>
+                            </div>
+                            <div id="leaderboardList" class="leaderboard-list"></div>
+                        </section>
+                        <section class="list-panel">
+                            <div class="panel-head">
+                                <h3 data-i18n="recentMatchesTitle"></h3>
+                            </div>
+                            <div id="historyList" class="history-list"></div>
+                        </section>
+                    </div>
+                </section>
+
+                <section class="card modal hidden" id="upgradeScreen">
+                    <h2 data-i18n="confirmUpgrade"></h2>
+                    <div class="upgrade-grid" id="upgradeGrid"></div>
+                </section>
+
+                <section class="card modal hidden" id="pauseScreen">
+                    <h2 data-i18n="pause"></h2>
+                    <div class="pause-actions">
+                        <button id="resumeButton" class="primary-button" data-i18n="resume"></button>
+                        <button id="backButton" class="ghost-button" data-i18n="backToMenu"></button>
+                    </div>
+                </section>
+
+                <section class="card modal hidden" id="gameOverScreen">
+                    <h2 data-i18n="gameOverTitle"></h2>
+                    <div class="results-grid">
+                        <div><span class="label" data-i18n="hudKills"></span><strong id="resultKills">0</strong></div>
+                        <div><span class="label" data-i18n="hudLevel"></span><strong id="resultLevel">1</strong></div>
+                        <div><span class="label" data-i18n="hudTimer"></span><strong id="resultTime">00:00</strong></div>
+                        <div><span class="label" data-i18n="hudRank"></span><strong id="resultRank">#1</strong></div>
+                    </div>
+                    <div class="pause-actions">
+                        <button id="playAgainButton" class="primary-button" data-i18n="playAgain"></button>
+                        <button id="gameOverBackButton" class="ghost-button" data-i18n="backToMenu"></button>
+                    </div>
+                </section>
+            </main>
+
+            <footer class="bottom-overlay">
+                <div class="touch-help card">
+                    <span data-i18n="touchMove"></span>
+                    <span data-i18n="touchAim"></span>
+                    <span data-i18n="touchSkill"></span>
+                </div>
+
+                <div class="touch-controls">
+                    <div class="joystick-zone" id="joystickZone">
+                        <div class="joystick-base"></div>
+                        <div class="joystick-stick" id="joystickStick"></div>
+                    </div>
+                    <div class="action-zone">
+                        <div class="aim-zone" id="aimZone">
+                            <div class="aim-reticle" id="aimReticle"></div>
+                        </div>
+                        <div class="button-stack">
+                            <button id="skillButton" class="round-button" data-i18n="skillButton"></button>
+                            <button id="onlineButton" class="round-button alt" data-i18n="onlineButton"></button>
+                        </div>
+                    </div>
+                </div>
+            </footer>
+        </div>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+</body>
+</html>

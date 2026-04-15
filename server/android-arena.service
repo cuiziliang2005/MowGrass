@@ -1,0 +1,17 @@
+[Unit]
+Description=Android Arena WebSocket Server
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/android-arena-server
+Environment=NODE_ENV=production
+Environment=PORT=11760
+Environment=ANDROID_ARENA_DATA_DIR=/home/ubuntu/android-arena-data
+ExecStart=/usr/bin/node /home/ubuntu/android-arena-server/server/index.mjs
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,14 @@
+{
+  "appId": "com.hencui.androidarena",
+  "appName": "Android Arena",
+  "webDir": "client",
+  "server": {
+    "cleartext": true,
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": true,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": true
+  }
+}
