@@ -1,8 +1,8 @@
-# android-arena
+# MowGrass
 
 A mobile-first, modular rewrite of the original single-file canvas game with:
 
-- responsive landscape canvas rendering for Android-class screens
+- responsive landscape canvas rendering for MowGrass screens
 - touch joystick + aim pad controls
 - preserved multi-language UI
 - battle-royale-oriented client state machine
@@ -47,7 +47,7 @@ HTTP endpoints exposed by the server:
 ## Validate files
 
 ```bash
-cd android-arena
+cd MowGrass
 npm run validate
 ```
 
@@ -56,7 +56,7 @@ npm run validate
 After dependencies are installed and the Android SDK is configured:
 
 ```bash
-cd android-arena
+cd MowGrass
 npx cap add android
 npx cap copy android
 cd android
@@ -70,7 +70,7 @@ The Android build uses `google()` and `mavenCentral()` directly. In this environ
 Capacitor 7 in this project requires Java 21 for Android compilation. If you bootstrap a project-local JDK 21 under `.tooling/jdk-21`, you can build with:
 
 ```bash
-cd android-arena
+cd MowGrass
 npm run android:debug:localjdk
 ```
 
@@ -79,7 +79,7 @@ The generated debug APK is written to `android/app/build/outputs/apk/debug/app-d
 To rebuild the APKs after your own changes:
 
 ```bash
-cd android-arena
+cd MowGrass
 npm install
 npm run validate
 npm run cap:copy
@@ -95,7 +95,7 @@ android/app/build/outputs/apk/debug/app-debug.apk
 For a signed local release APK, first keep `android/keystore.properties` and `android/keystores/` available on your machine, then run:
 
 ```bash
-cd android-arena/android
+cd MowGrass/android
 JAVA_HOME=../.tooling/jdk-21 PATH=../.tooling/jdk-21/bin:$PATH ./gradlew assembleRelease
 ```
 
