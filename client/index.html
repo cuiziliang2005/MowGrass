@@ -8,6 +8,13 @@
     <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
+    <div class="orientation-overlay" id="orientationOverlay">
+        <div class="orientation-card card">
+            <h2 data-i18n="portraitTipTitle"></h2>
+            <p data-i18n="portraitTipBody"></p>
+        </div>
+    </div>
+
     <div class="app-shell">
         <canvas id="gameCanvas"></canvas>
 
@@ -28,69 +35,112 @@
                 </div>
             </header>
 
+            <aside class="status-dock" id="statusDock" aria-live="polite">
+                <div class="status-pill mode-pill" id="modeBadge"></div>
+                <div class="status-pill connection-pill" id="connectionNotice"></div>
+            </aside>
+
             <aside class="hud-panel card" id="hudPanel">
-                <div class="hud-grid">
-                    <div><span class="label" data-i18n="hudHealth"></span><strong id="hudHealth">100 / 100</strong></div>
-                    <div><span class="label" data-i18n="hudLevel"></span><strong id="hudLevel">1</strong></div>
-                    <div><span class="label" data-i18n="hudKills"></span><strong id="hudKills">0</strong></div>
-                    <div><span class="label" data-i18n="hudRank"></span><strong id="hudRank">#1</strong></div>
-                    <div><span class="label" data-i18n="hudPlayers"></span><strong id="hudPlayers">1 / 12</strong></div>
-                    <div><span class="label" data-i18n="hudTimer"></span><strong id="hudTimer">00:00</strong></div>
-                    <div><span class="label" data-i18n="hudMap"></span><strong id="hudMap"></strong></div>
-                    <div><span class="label" data-i18n="hudState"></span><strong id="hudState"></strong></div>
+                <div class="hud-strip-list">
+                    <div class="hud-strip hud-strip-health">
+                        <div class="hud-strip-meter"><span id="hudHealthMeter"></span></div>
+                        <strong id="hudHealth">100</strong>
+                    </div>
+                    <div class="hud-strip hud-strip-level">
+                        <div class="hud-strip-meter"><span id="hudLevelMeter"></span></div>
+                        <strong id="hudLevel">1</strong>
+                    </div>
+                    <div class="hud-strip hud-strip-kills">
+                        <div class="hud-strip-meter"><span id="hudKillsMeter"></span></div>
+                        <strong id="hudKills">0</strong>
+                    </div>
                 </div>
             </aside>
 
             <main class="center-stack">
+                <section class="card modal language-gate hidden" id="languageGate">
+                    <p class="eyebrow" data-i18n="languageChoiceEyebrow"></p>
+                    <h2 data-i18n="languageChoiceTitle"></h2>
+                    <p class="subcopy" data-i18n="languageChoiceBody"></p>
+                    <div class="language-choice-grid" id="languageChoiceGrid">
+                        <button class="secondary-button language-choice-button" type="button" data-language-choice="zh">中文</button>
+                        <button class="secondary-button language-choice-button" type="button" data-language-choice="en">English</button>
+                        <button class="secondary-button language-choice-button" type="button" data-language-choice="ja">日本語</button>
+                        <button class="secondary-button language-choice-button" type="button" data-language-choice="ko">한국어</button>
+                    </div>
+                </section>
+
                 <section class="card modal menu-screen" id="menuScreen">
-                    <p class="eyebrow" id="protocolBadge"></p>
-                    <h2 data-i18n="title"></h2>
-                    <p class="subcopy" data-i18n="subtitle"></p>
-                    <p class="subcopy" data-i18n="connectHint"></p>
-                    <div class="server-row">
-                        <input id="serverUrlInput" type="text" autocomplete="off">
-                        <button id="connectButton" class="ghost-button" data-i18n="connectServer"></button>
+                    <div class="menu-nav" id="menuNav">
+                        <button id="menuNavHome" class="menu-nav-button active" type="button" data-pane="home" data-i18n="menuNavHome"></button>
+                        <button id="menuNavLobby" class="menu-nav-button" type="button" data-pane="lobby" data-i18n="menuNavLobby"></button>
                     </div>
-                    <div class="weapon-grid" id="weaponGrid"></div>
-                    <div class="action-row">
-                        <button id="startOfflineButton" class="primary-button" data-i18n="startOffline"></button>
-                        <button id="startOnlineButton" class="secondary-button" data-i18n="startOnline"></button>
+
+                    <div class="menu-pane" id="menuHomePane">
+                        <p class="eyebrow" id="protocolBadge"></p>
+                        <h2 data-i18n="title"></h2>
+                        <p class="subcopy" data-i18n="subtitle"></p>
+                        <p class="subcopy" data-i18n="connectHint"></p>
+                        <div class="section-label" data-i18n="weaponTitle"></div>
+                        <div class="weapon-grid" id="weaponGrid"></div>
+                        <div class="action-row menu-primary-actions">
+                            <button id="startOfflineButton" class="primary-button" data-i18n="startOffline"></button>
+                            <button id="startOnlineButton" class="secondary-button" data-i18n="startOnline"></button>
+                        </div>
+                        <div class="action-row menu-secondary-actions">
+                            <button id="openLobbyButton" class="ghost-button" data-i18n="openLobbyDetails"></button>
+                        </div>
                     </div>
-                    <section class="current-room-panel hidden" id="currentRoomPanel">
-                        <div class="panel-head compact">
-                            <h3 data-i18n="currentRoomTitle"></h3>
-                            <div class="room-owner-badges" id="currentRoomBadges"></div>
+
+                    <div class="menu-pane hidden" id="menuLobbyPane">
+                        <div class="panel-head pane-head">
+                            <h3 data-i18n="lobbyTitle"></h3>
+                            <button id="backToHomePaneButton" class="ghost-button" data-i18n="backToStartPane"></button>
                         </div>
-                        <div id="currentRoomSummary" class="current-room-summary"></div>
-                        <div class="action-row current-room-actions">
-                            <button id="startRoomButton" class="primary-button" data-i18n="startRoom"></button>
-                            <button id="leaveRoomButton" class="ghost-button" data-i18n="leaveRoom"></button>
+                        <p class="subcopy" data-i18n="connectHint"></p>
+                        <div class="server-row hidden" aria-hidden="true">
+                            <input id="serverUrlInput" type="hidden" autocomplete="off">
+                            <button id="connectButton" class="ghost-button" type="button" hidden data-i18n="connectServer"></button>
                         </div>
-                    </section>
-                    <div class="lobby-grid">
-                        <section class="list-panel">
-                            <div class="panel-head">
-                                <h3 data-i18n="availableRooms"></h3>
-                                <button id="refreshRoomsButton" class="ghost-button" data-i18n="refreshRooms"></button>
+                        <section class="current-room-panel hidden" id="currentRoomPanel">
+                            <div class="panel-head compact">
+                                <h3 data-i18n="currentRoomTitle"></h3>
+                                <div class="room-owner-badges" id="currentRoomBadges"></div>
                             </div>
-                            <div class="server-row room-tools-row">
-                                <input id="roomNameInput" type="text" autocomplete="off">
-                                <button id="createRoomButton" class="secondary-button" data-i18n="createRoom"></button>
+                            <div id="currentRoomSummary" class="current-room-summary"></div>
+                            <div class="action-row current-room-actions">
+                                <button id="startRoomButton" class="primary-button" data-i18n="startRoom"></button>
+                                <button id="leaveRoomButton" class="ghost-button" data-i18n="leaveRoom"></button>
                             </div>
-                            <div id="roomList" class="room-list"></div>
                         </section>
-                        <section class="list-panel">
-                            <div class="panel-head">
-                                <h3 data-i18n="leaderboardTitle"></h3>
+                        <details class="lobby-details" id="lobbyDetails" open>
+                            <summary class="ghost-button" data-i18n="lobbyDetailsToggle"></summary>
+                            <div class="lobby-grid">
+                                <section class="list-panel">
+                                    <div class="panel-head">
+                                        <h3 data-i18n="availableRooms"></h3>
+                                        <button id="refreshRoomsButton" class="ghost-button" data-i18n="refreshRooms"></button>
+                                    </div>
+                                    <div class="server-row room-tools-row">
+                                        <input id="roomNameInput" type="text" autocomplete="off">
+                                        <button id="createRoomButton" class="secondary-button" data-i18n="createRoom"></button>
+                                    </div>
+                                    <div id="roomList" class="room-list"></div>
+                                </section>
+                                <section class="list-panel">
+                                    <div class="panel-head">
+                                        <h3 data-i18n="leaderboardTitle"></h3>
+                                    </div>
+                                    <div id="leaderboardList" class="leaderboard-list"></div>
+                                </section>
+                                <section class="list-panel">
+                                    <div class="panel-head">
+                                        <h3 data-i18n="recentMatchesTitle"></h3>
+                                    </div>
+                                    <div id="historyList" class="history-list"></div>
+                                </section>
                             </div>
-                            <div id="leaderboardList" class="leaderboard-list"></div>
-                        </section>
-                        <section class="list-panel">
-                            <div class="panel-head">
-                                <h3 data-i18n="recentMatchesTitle"></h3>
-                            </div>
-                            <div id="historyList" class="history-list"></div>
-                        </section>
+                        </details>
                     </div>
                 </section>
 
@@ -101,8 +151,15 @@
 
                 <section class="card modal hidden" id="pauseScreen">
                     <h2 data-i18n="pause"></h2>
+                    <div class="results-grid pause-results-grid">
+                        <div><span class="label" data-i18n="hudKills"></span><strong id="pauseKills">0</strong></div>
+                        <div><span class="label" data-i18n="hudLevel"></span><strong id="pauseLevel">1</strong></div>
+                        <div><span class="label" data-i18n="hudTimer"></span><strong id="pauseTime">00:00</strong></div>
+                        <div><span class="label" data-i18n="hudMap"></span><strong id="pauseMap"></strong></div>
+                    </div>
                     <div class="pause-actions">
                         <button id="resumeButton" class="primary-button" data-i18n="resume"></button>
+                        <button id="pauseRestartButton" class="secondary-button" data-i18n="restartMatch"></button>
                         <button id="backButton" class="ghost-button" data-i18n="backToMenu"></button>
                     </div>
                 </section>
@@ -122,14 +179,13 @@
                 </section>
             </main>
 
-            <footer class="bottom-overlay">
-                <div class="touch-help card">
+            <footer class="bottom-overlay" id="bottomOverlay">
+                <div class="touch-help card" id="touchHelp">
                     <span data-i18n="touchMove"></span>
                     <span data-i18n="touchAim"></span>
-                    <span data-i18n="touchSkill"></span>
                 </div>
 
-                <div class="touch-controls">
+                <div class="touch-controls" id="touchControls">
                     <div class="joystick-zone" id="joystickZone">
                         <div class="joystick-base"></div>
                         <div class="joystick-stick" id="joystickStick"></div>
@@ -137,10 +193,6 @@
                     <div class="action-zone">
                         <div class="aim-zone" id="aimZone">
                             <div class="aim-reticle" id="aimReticle"></div>
-                        </div>
-                        <div class="button-stack">
-                            <button id="skillButton" class="round-button" data-i18n="skillButton"></button>
-                            <button id="onlineButton" class="round-button alt" data-i18n="onlineButton"></button>
                         </div>
                     </div>
                 </div>

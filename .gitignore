@@ -10,3 +10,8 @@ android/keystore.properties
 android/keystores/
 dist/
 *.log
+*.zip
+*.apk
+*.aab
+11.jpg
+22.jpg

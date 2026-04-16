@@ -1,39 +1,67 @@
 import { designHeight, designWidth } from "./config.js";
 
 export class Renderer {
-    constructor(canvas) {
+    constructor(canvas, options = {}) {
         this.canvas = canvas;
         this.context = canvas.getContext("2d");
-        this.pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
-        this.viewport = { width: designWidth, height: designHeight, offsetX: 0, offsetY: 0, scale: 1 };
+        this.lowPerformance = Boolean(options.isLowPerformance);
+        this.pixelRatio = Math.min(window.devicePixelRatio || 1, this.lowPerformance ? 1.1 : options.isMobile ? 1.35 : 2);
+        this.viewport = {
+            width: designWidth,
+            height: designHeight,
+            offsetX: 0,
+            offsetY: 0,
+            scale: 1,
+            viewWidth: designWidth,
+            viewHeight: designHeight,
+        };
+        this.handleResize = () => this.resize();
         this.resize();
-        window.addEventListener("resize", () => this.resize());
+        window.addEventListener("resize", this.handleResize);
+        if (window.visualViewport) {
+            window.visualViewport.addEventListener("resize", this.handleResize);
+            window.visualViewport.addEventListener("scroll", this.handleResize);
+        }
     }
 
     resize() {
-        const width = window.innerWidth;
-        const height = window.innerHeight;
+        const visualViewport = window.visualViewport;
+        const width = Math.max(1, Math.round(visualViewport?.width || window.innerWidth));
+        const height = Math.max(1, Math.round(visualViewport?.height || window.innerHeight));
         this.canvas.width = Math.round(width * this.pixelRatio);
         this.canvas.height = Math.round(height * this.pixelRatio);
         this.canvas.style.width = `${width}px`;
         this.canvas.style.height = `${height}px`;
         this.context.setTransform(this.pixelRatio, 0, 0, this.pixelRatio, 0, 0);
-        const scale = Math.min(width / designWidth, height / designHeight);
+        const scale = Math.max(width / designWidth, height / designHeight);
         this.viewport = {
             width,
             height,
             scale,
-            offsetX: (width - designWidth * scale) / 2,
-            offsetY: (height - designHeight * scale) / 2,
+            offsetX: 0,
+            offsetY: 0,
+            viewWidth: width / scale,
+            viewHeight: height / scale,
+        };
+    }
+
+    getCamera(map, player) {
+        const maxCameraX = Math.max(0, map.worldWidth - this.viewport.viewWidth);
+        const maxCameraY = Math.max(0, map.worldHeight - this.viewport.viewHeight);
+        return {
+            x: Math.max(0, Math.min(player.x - this.viewport.viewWidth / 2, maxCameraX)),
+            y: Math.max(0, Math.min(player.y - this.viewport.viewHeight / 2, maxCameraY)),
         };
     }
 
     toScreen(x, y, player) {
-        const cameraX = player.x - designWidth / 2;
-        const cameraY = player.y - designHeight / 2;
+        const camera = this.getCamera({
+            worldWidth: Infinity,
+            worldHeight: Infinity,
+        }, player);
         return {
-            x: this.viewport.offsetX + (x - cameraX) * this.viewport.scale,
-            y: this.viewport.offsetY + (y - cameraY) * this.viewport.scale,
+            x: this.viewport.offsetX + (x - camera.x) * this.viewport.scale,
+            y: this.viewport.offsetY + (y - camera.y) * this.viewport.scale,
         };
     }
 
@@ -56,8 +84,11 @@ export class Renderer {
     drawWorld(state) {
         const ctx = this.context;
         const player = state.player;
-        const cameraX = player.x - designWidth / 2;
-        const cameraY = player.y - designHeight / 2;
+        const camera = this.getCamera(state.map, player);
+        const cameraX = camera.x;
+        const cameraY = camera.y;
+        const viewRight = cameraX + this.viewport.viewWidth;
+        const viewBottom = cameraY + this.viewport.viewHeight;
 
         ctx.save();
         ctx.translate(this.viewport.offsetX, this.viewport.offsetY);
@@ -65,21 +96,25 @@ export class Renderer {
         ctx.translate(-cameraX, -cameraY);
 
         ctx.fillStyle = "#0a2431";
-        ctx.fillRect(0, 0, state.map.worldWidth, state.map.worldHeight);
+        ctx.fillRect(cameraX, cameraY, this.viewport.viewWidth, this.viewport.viewHeight);
 
-        ctx.strokeStyle = "rgba(91, 192, 190, 0.15)";
-        ctx.lineWidth = 1;
-        for (let x = 0; x <= state.map.worldWidth; x += 120) {
-            ctx.beginPath();
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, state.map.worldHeight);
-            ctx.stroke();
-        }
-        for (let y = 0; y <= state.map.worldHeight; y += 120) {
-            ctx.beginPath();
-            ctx.moveTo(0, y);
-            ctx.lineTo(state.map.worldWidth, y);
-            ctx.stroke();
+        if (!state.reducedEffects) {
+            ctx.strokeStyle = "rgba(91, 192, 190, 0.15)";
+            ctx.lineWidth = 1;
+            const startX = Math.floor(cameraX / 120) * 120;
+            const startY = Math.floor(cameraY / 120) * 120;
+            for (let x = startX; x <= viewRight; x += 120) {
+                ctx.beginPath();
+                ctx.moveTo(x, cameraY);
+                ctx.lineTo(x, viewBottom);
+                ctx.stroke();
+            }
+            for (let y = startY; y <= viewBottom; y += 120) {
+                ctx.beginPath();
+                ctx.moveTo(cameraX, y);
+                ctx.lineTo(viewRight, y);
+                ctx.stroke();
+            }
         }
 
         for (const obstacle of state.map.obstacles) {
@@ -128,10 +163,12 @@ export class Renderer {
             ctx.beginPath();
             ctx.arc(remotePlayer.x, remotePlayer.y, remotePlayer.radius || 24, 0, Math.PI * 2);
             ctx.fill();
-            ctx.fillStyle = "#fefae0";
-            ctx.font = "600 14px Avenir Next";
-            ctx.textAlign = "center";
-            ctx.fillText(remotePlayer.name || remotePlayer.id, remotePlayer.x, remotePlayer.y - 34);
+            if (!state.reducedEffects) {
+                ctx.fillStyle = "#fefae0";
+                ctx.font = "600 14px Avenir Next";
+                ctx.textAlign = "center";
+                ctx.fillText(remotePlayer.name || remotePlayer.id, remotePlayer.x, remotePlayer.y - 34);
+            }
             ctx.globalAlpha = 1;
         }
 
@@ -154,14 +191,15 @@ export class Renderer {
 
         if (state.map.fog) {
             ctx.fillStyle = "rgba(4, 19, 29, 0.42)";
-            ctx.fillRect(0, 0, state.map.worldWidth, state.map.worldHeight);
-            const gradient = ctx.createRadialGradient(player.x, player.y, 20, player.x, player.y, 240);
+            ctx.fillRect(cameraX, cameraY, this.viewport.viewWidth, this.viewport.viewHeight);
+            const fogRadius = state.fogRadius || 240;
+            const gradient = ctx.createRadialGradient(player.x, player.y, 20, player.x, player.y, fogRadius);
             gradient.addColorStop(0, "rgba(4, 19, 29, 0)");
             gradient.addColorStop(1, "rgba(4, 19, 29, 0.9)");
             ctx.globalCompositeOperation = "destination-out";
             ctx.fillStyle = gradient;
             ctx.beginPath();
-            ctx.arc(player.x, player.y, 240, 0, Math.PI * 2);
+            ctx.arc(player.x, player.y, fogRadius, 0, Math.PI * 2);
             ctx.fill();
             ctx.globalCompositeOperation = "source-over";
         }

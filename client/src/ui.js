@@ -5,6 +5,26 @@ export class GameUI {
     constructor(elements) {
         this.elements = elements;
         this.lang = "zh";
+        this.currentScreenState = screenStates.menu;
+        this.previousScreenState = null;
+        this.previousHudViewModel = null;
+        this.combatChromeVisibleUntil = 0;
+        this.modeKey = "modeOfflineGame";
+        this.connectionNoticeKey = "connectionIdle";
+    }
+
+    revealCombatChrome(duration = 1800) {
+        this.combatChromeVisibleUntil = performance.now() + duration;
+        this.syncCombatChrome();
+    }
+
+    syncCombatChrome() {
+        const isBattle = this.currentScreenState === screenStates.playing || this.currentScreenState === screenStates.spectator;
+        const shouldDim = isBattle && performance.now() > this.combatChromeVisibleUntil;
+        document.body.classList.toggle("combat-chrome-dim", shouldDim);
+        if (!isBattle) {
+            document.body.classList.remove("combat-chrome-dim");
+        }
     }
 
     setLanguage(lang) {
@@ -12,10 +32,31 @@ export class GameUI {
         for (const node of document.querySelectorAll("[data-i18n]")) {
             node.textContent = translate(lang, node.dataset.i18n);
         }
-        this.elements.serverUrlInput.placeholder = translate(lang, "serverPlaceholder");
-        this.elements.roomNameInput.placeholder = translate(lang, "roomNamePlaceholder");
+        if (this.elements.serverUrlInput) {
+            this.elements.serverUrlInput.placeholder = translate(lang, "serverPlaceholder");
+        }
+        if (this.elements.roomNameInput) {
+            this.elements.roomNameInput.placeholder = translate(lang, "roomNamePlaceholder");
+        }
         this.elements.screenTitle.textContent = translate(lang, "title");
         this.elements.protocolBadge.textContent = translate(lang, "protocolReady");
+        this.elements.modeBadge.textContent = translate(lang, this.modeKey);
+        this.elements.connectionNotice.textContent = translate(lang, this.connectionNoticeKey);
+    }
+
+    setModeBadge(modeKey) {
+        this.modeKey = modeKey;
+        this.elements.modeBadge.textContent = translate(this.lang, modeKey);
+    }
+
+    setConnectionNotice(noticeKey) {
+        this.connectionNoticeKey = noticeKey;
+        this.elements.connectionNotice.textContent = translate(this.lang, noticeKey);
+    }
+
+    setLanguageGateVisible(visible) {
+        this.elements.languageGate.classList.toggle("hidden", !visible);
+        document.body.classList.toggle("language-gate-open", visible);
     }
 
     renderWeaponCards(selectedWeapon, onSelect) {
@@ -196,11 +237,32 @@ export class GameUI {
     }
 
     showScreen(screenState) {
+        const isMenuLike = screenState === screenStates.menu || screenState === screenStates.matchmaking;
+        const isOverlay = screenState === screenStates.paused || screenState === screenStates.upgrade || screenState === screenStates.gameOver;
+        const isBattle = screenState === screenStates.playing || screenState === screenStates.spectator;
+
+        if (isBattle && this.previousScreenState !== screenState) {
+            this.revealCombatChrome(2600);
+        }
+
+        this.currentScreenState = screenState;
+        document.body.classList.toggle("state-menu", isMenuLike);
+        document.body.classList.toggle("state-overlay", isOverlay);
+        document.body.classList.toggle("state-battle", isBattle);
+
         this.elements.menuScreen.classList.toggle("hidden", screenState !== screenStates.menu && screenState !== screenStates.matchmaking);
         this.elements.upgradeScreen.classList.toggle("hidden", screenState !== screenStates.upgrade);
         this.elements.pauseScreen.classList.toggle("hidden", screenState !== screenStates.paused);
         this.elements.gameOverScreen.classList.toggle("hidden", screenState !== screenStates.gameOver);
         this.elements.hudPanel.classList.toggle("hidden", screenState === screenStates.menu || screenState === screenStates.matchmaking);
+
+        const showBattleControls = screenState === screenStates.playing
+            || screenState === screenStates.spectator;
+        this.elements.bottomOverlay.classList.toggle("hidden", !showBattleControls);
+        this.elements.pauseButton.classList.toggle("hidden", !showBattleControls);
+
+        this.previousScreenState = screenState;
+        this.syncCombatChrome();
     }
 
     updateHeader(statusKey, titleKey = "title") {
@@ -209,17 +271,63 @@ export class GameUI {
     }
 
     updateHud(viewModel) {
-        this.elements.hudHealth.textContent = `${Math.max(0, Math.ceil(viewModel.health))} / ${viewModel.maxHealth}`;
-        this.elements.hudLevel.textContent = String(viewModel.level);
-        this.elements.hudKills.textContent = String(viewModel.kills);
-        this.elements.hudRank.textContent = `#${viewModel.rank}`;
-        this.elements.hudPlayers.textContent = `${viewModel.playersAlive} / ${viewModel.maxPlayers}`;
-        this.elements.hudTimer.textContent = viewModel.timer;
-        this.elements.hudMap.textContent = viewModel.mapName;
-        this.elements.hudState.textContent = translate(this.lang, viewModel.statusKey);
+        if (this.previousHudViewModel) {
+            const tookDamage = viewModel.health < this.previousHudViewModel.health - 0.5;
+            const gotKill = viewModel.kills > this.previousHudViewModel.kills;
+            const leveledUp = viewModel.level > this.previousHudViewModel.level;
+            const rankChanged = viewModel.rank !== this.previousHudViewModel.rank;
+            const aliveCountChanged = viewModel.playersAlive !== this.previousHudViewModel.playersAlive;
+            const skillRecovered = this.previousHudViewModel.poisonCooldown > 0 && viewModel.poisonCooldown <= 0;
+
+            if (tookDamage) {
+                this.revealCombatChrome(2400);
+            } else if (gotKill || leveledUp || rankChanged || aliveCountChanged || skillRecovered) {
+                this.revealCombatChrome(1700);
+            }
+        }
+
+        if (this.elements.hudHealth) {
+            this.elements.hudHealth.textContent = String(Math.max(0, Math.ceil(viewModel.health)));
+        }
+        if (this.elements.hudHealthMeter) {
+            this.elements.hudHealthMeter.style.width = `${Math.max(0, Math.min(100, (viewModel.health / viewModel.maxHealth) * 100))}%`;
+        }
+        if (this.elements.hudLevel) {
+            this.elements.hudLevel.textContent = String(viewModel.level);
+        }
+        if (this.elements.hudLevelMeter) {
+            this.elements.hudLevelMeter.style.width = `${Math.max(12, Math.min(100, viewModel.level * 10))}%`;
+        }
+        if (this.elements.hudKills) {
+            this.elements.hudKills.textContent = String(viewModel.kills);
+        }
+        if (this.elements.hudKillsMeter) {
+            this.elements.hudKillsMeter.style.width = `${Math.max(10, Math.min(100, viewModel.kills * 8))}%`;
+        }
+        if (this.elements.hudRank) {
+            this.elements.hudRank.textContent = `#${viewModel.rank}`;
+        }
+        if (this.elements.hudPlayers) {
+            this.elements.hudPlayers.textContent = `${viewModel.playersAlive} / ${viewModel.maxPlayers}`;
+        }
+        if (this.elements.hudTimer) {
+            this.elements.hudTimer.textContent = viewModel.timer;
+        }
+        if (this.elements.hudMap) {
+            this.elements.hudMap.textContent = viewModel.mapName;
+        }
+        if (this.elements.hudState) {
+            this.elements.hudState.textContent = translate(this.lang, viewModel.statusKey);
+        }
         this.elements.resultKills.textContent = String(viewModel.kills);
         this.elements.resultLevel.textContent = String(viewModel.level);
         this.elements.resultTime.textContent = viewModel.timer;
         this.elements.resultRank.textContent = `#${viewModel.rank}`;
+        this.elements.pauseKills.textContent = String(viewModel.kills);
+        this.elements.pauseLevel.textContent = String(viewModel.level);
+        this.elements.pauseTime.textContent = viewModel.timer;
+        this.elements.pauseMap.textContent = viewModel.mapName;
+        this.previousHudViewModel = { ...viewModel };
+        this.syncCombatChrome();
     }
 }

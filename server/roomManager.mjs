@@ -100,6 +100,20 @@ function createParticipantRecord(id, name, isBot = false) {
     };
 }
 
+function createMobRecord(id, spawn, elapsedSeconds = 0) {
+    const levelScale = 1 + Math.floor(elapsedSeconds / 40);
+    return {
+        id,
+        x: spawn.x,
+        y: spawn.y,
+        radius: 20 + levelScale * 2,
+        health: 24 + levelScale * 10,
+        maxHealth: 24 + levelScale * 10,
+        speed: 90 + levelScale * 8,
+        damage: 8 + levelScale * 2,
+    };
+}
+
 function syncCombatProgress(participant) {
     participant.level = Math.min(5, 1 + Math.floor(participant.kills / 2));
     participant.ultimate = participant.kills >= 10;
@@ -119,6 +133,7 @@ class BattleRoom {
         this.maxPlayers = matchRules.maxPlayers;
         this.ownerId = null;
         this.participants = new Map();
+        this.mobs = [];
         this.pickups = [];
         this.projectiles = [];
         this.banner = "";
@@ -157,6 +172,21 @@ class BattleRoom {
             x: randomBetween(120, this.map.worldWidth - 120),
             y: randomBetween(120, this.map.worldHeight - 120),
         };
+    }
+
+    getMobSpawnPoint(anchor = null) {
+        const target = anchor || this.listAliveContenders()[0] || {
+            x: this.map.worldWidth / 2,
+            y: this.map.worldHeight / 2,
+        };
+        const angle = Math.random() * Math.PI * 2;
+        const radius = randomBetween(280, 700);
+        const spawn = {
+            x: target.x + Math.cos(angle) * radius,
+            y: target.y + Math.sin(angle) * radius,
+        };
+        clampInsideWorld(spawn, this.map);
+        return spawn;
     }
 
     buildSummary() {
@@ -210,12 +240,14 @@ class BattleRoom {
 
     addSession(session, weaponChoice = "gun") {
         let participant = this.participants.get(session.playerId);
+        let isNewParticipant = false;
 
         if (!participant) {
+            isNewParticipant = true;
             participant = createParticipantRecord(session.playerId, session.name, false);
-            participant.role = this.matchStatus === roomStatuses.running ? "spectator" : "contender";
-            participant.alive = participant.role === "contender";
-            participant.health = participant.alive ? participant.maxHealth : 0;
+            participant.role = "contender";
+            participant.alive = true;
+            participant.health = participant.maxHealth;
             this.participants.set(participant.id, participant);
         }
 
@@ -227,6 +259,11 @@ class BattleRoom {
         participant.eliminateAt = 0;
         if (weaponChoice) {
             this.applyWeaponChoice(participant, weaponChoice);
+        }
+
+        if (this.matchStatus === roomStatuses.running && isNewParticipant) {
+            this.resetParticipant(participant);
+            this.setBanner(`${participant.name} joined the room`);
         }
 
         session.currentRoomId = this.id;
@@ -301,6 +338,60 @@ class BattleRoom {
         }
     }
 
+    prepareForLobby() {
+        this.pendingStartAt = 0;
+        this.elapsedSeconds = 0;
+        this.banner = "";
+        this.mobs = [];
+        this.pickups = [];
+        this.projectiles = [];
+        this.matchStatus = roomStatuses.waiting;
+
+        for (const participant of this.listParticipants()) {
+            if (participant.isBot) {
+                this.participants.delete(participant.id);
+                continue;
+            }
+
+            if (!participant.connected) {
+                this.participants.delete(participant.id);
+                continue;
+            }
+
+            participant.role = "contender";
+            participant.alive = true;
+            participant.health = participant.maxHealth;
+            participant.input = createBaseInput();
+            participant.aiControlled = false;
+            participant.reconnectDeadlineAt = 0;
+            participant.botTakeoverAt = 0;
+            participant.eliminateAt = 0;
+            participant.fireCooldown = 0;
+            participant.poisonCooldown = 0;
+            participant.poisonActiveTimer = 0;
+            participant.killBuffTimer = 0;
+        }
+
+        this.ensureOwner();
+    }
+
+    spawnMob(anchor = null) {
+        const mobId = makeId("mob");
+        const spawn = this.getMobSpawnPoint(anchor);
+        this.mobs.push(createMobRecord(mobId, spawn, this.elapsedSeconds));
+    }
+
+    spawnInitialMobs() {
+        const aliveContenders = this.listAliveContenders();
+        const baseCount = Math.min(12, Math.max(6, aliveContenders.length * 4));
+        for (let index = 0; index < baseCount; index += 1) {
+            const anchor = aliveContenders.length > 0
+                ? aliveContenders[index % aliveContenders.length]
+                : null;
+            this.spawnMob(anchor);
+        }
+    }
+
     applyWeaponChoice(participant, weapon) {
         if (!listAvailableWeapons().includes(weapon)) {
             return;
@@ -323,6 +414,10 @@ class BattleRoom {
             this.mapId = selectedMap;
         }
 
+        if (this.matchStatus === roomStatuses.ended) {
+            this.prepareForLobby();
+        }
+
         if (this.matchStatus === roomStatuses.running) {
             return true;
         }
@@ -336,6 +431,7 @@ class BattleRoom {
     launchMatch() {
         this.pendingStartAt = 0;
 
+        this.mobs = [];
         this.pickups = [];
         this.projectiles = [];
         this.elapsedSeconds = 0;
@@ -353,10 +449,11 @@ class BattleRoom {
             }
         }
 
-        this.fillBotsToMinimum();
         for (const participant of this.listContenders()) {
             this.resetParticipant(participant);
         }
+
+        this.spawnInitialMobs();
 
         this.manager.sendRoomList();
         this.setBanner("Match started");
@@ -469,6 +566,33 @@ class BattleRoom {
         }
     }
 
+    registerMobKill(killer, mob) {
+        if (!killer || !mob) {
+            return;
+        }
+
+        killer.kills += 1;
+        killer.health = Math.min(killer.maxHealth, killer.health + matchRules.killHeal);
+        killer.killBuffTimer = matchRules.killBuffSeconds;
+        killer.expSources.monsters += 4;
+        syncCombatProgress(killer);
+        if (Math.random() < 0.18) {
+            this.dropHealthPickup(mob.x, mob.y);
+        }
+    }
+
+    damageMob(mob, damage, source) {
+        if (!mob || mob.health <= 0) {
+            return;
+        }
+
+        const effectiveDamage = damage * (source?.killBuffTimer > 0 ? 1.25 : 1);
+        mob.health = Math.max(0, mob.health - effectiveDamage);
+        if (mob.health <= 0) {
+            this.registerMobKill(source, mob);
+        }
+    }
+
     moveParticipant(participant, dt) {
         if (!participant.alive) {
             return;
@@ -514,6 +638,12 @@ class BattleRoom {
                     this.damageParticipant(other, dt * 8 * participant.weaponLevels.poison * multiplier, participant);
                 }
             }
+            for (const mob of this.mobs) {
+                const distance = Math.hypot(participant.x - mob.x, participant.y - mob.y);
+                if (distance <= radius) {
+                    this.damageMob(mob, dt * 10 * participant.weaponLevels.poison * multiplier, participant);
+                }
+            }
         }
 
         if (participant.selectedWeapon === "sword") {
@@ -526,6 +656,12 @@ class BattleRoom {
                     const distance = Math.hypot(bladeX - other.x, bladeY - other.y);
                     if (distance <= 38) {
                         this.damageParticipant(other, dt * 26 * participant.weaponLevels.sword, participant);
+                    }
+                }
+                for (const mob of this.mobs) {
+                    const distance = Math.hypot(bladeX - mob.x, bladeY - mob.y);
+                    if (distance <= 38) {
+                        this.damageMob(mob, dt * 35 * participant.weaponLevels.sword, participant);
                     }
                 }
             }
@@ -586,6 +722,15 @@ class BattleRoom {
                 }
             }
 
+            for (const mob of this.mobs) {
+                const distance = Math.hypot(projectile.x - mob.x, projectile.y - mob.y);
+                if (distance <= projectile.radius + mob.radius) {
+                    const owner = participants.find((candidate) => candidate.id === projectile.ownerId) || null;
+                    this.damageMob(mob, projectile.damage, owner);
+                    return false;
+                }
+            }
+
             return true;
         });
     }
@@ -604,6 +749,53 @@ class BattleRoom {
 
             return true;
         });
+    }
+
+    updateMobs(dt) {
+        const aliveContenders = this.listAliveContenders();
+        const nextMobs = [];
+        for (const mob of this.mobs) {
+            const target = aliveContenders.reduce((closest, contender) => {
+                if (!closest) {
+                    return contender;
+                }
+                const contenderDistance = Math.hypot(contender.x - mob.x, contender.y - mob.y);
+                const closestDistance = Math.hypot(closest.x - mob.x, closest.y - mob.y);
+                return contenderDistance < closestDistance ? contender : closest;
+            }, null);
+
+            if (target) {
+                const direction = normalize(target.x - mob.x, target.y - mob.y);
+                mob.x += direction.x * mob.speed * dt;
+                mob.y += direction.y * mob.speed * dt;
+                clampInsideWorld(mob, this.map);
+                resolveObstacleCollision(mob, this.map);
+                const distance = Math.hypot(target.x - mob.x, target.y - mob.y);
+                if (distance <= (target.radius || 28) + mob.radius) {
+                    this.damageParticipant(target, mob.damage * dt, null);
+                }
+            }
+
+            if (mob.health > 0) {
+                nextMobs.push(mob);
+            }
+        }
+        this.mobs = nextMobs;
+    }
+
+    maybeSpawnMob() {
+        const cap = Math.max(10, this.listConnectedHumans().length * 8);
+        if (this.mobs.length >= cap) {
+            return;
+        }
+
+        if (Math.random() < 0.02) {
+            const aliveContenders = this.listAliveContenders();
+            const anchor = aliveContenders.length > 0
+                ? aliveContenders[Math.floor(Math.random() * aliveContenders.length)]
+                : null;
+            this.spawnMob(anchor);
+        }
     }
 
     processBotAi(participant) {
@@ -694,6 +886,14 @@ class BattleRoom {
                 y: projectile.y,
                 radius: projectile.radius,
             })),
+            mobs: this.mobs.map((mob) => ({
+                id: mob.id,
+                x: mob.x,
+                y: mob.y,
+                radius: mob.radius,
+                health: Math.round(mob.health),
+                maxHealth: mob.maxHealth,
+            })),
             players: contenders.map((participant) => ({
                 id: participant.id,
                 name: participant.name,
@@ -771,11 +971,18 @@ class BattleRoom {
         }
 
         this.updateProjectiles(dt);
+        this.updateMobs(dt);
         this.updatePickups();
+        this.maybeSpawnMob();
         this.updateRanks();
 
         const aliveCount = this.listAliveContenders().length;
-        if (aliveCount <= 1 || this.elapsedSeconds >= matchRules.maxDurationSeconds) {
+        const contenderCount = this.listContenders().length;
+        const aliveHumanCount = this.listHumans().filter((participant) => {
+            return participant.role === "contender" && participant.alive;
+        }).length;
+        const matchCanResolve = contenderCount > 1;
+        if (aliveHumanCount === 0 || (matchCanResolve && aliveCount <= 1) || this.elapsedSeconds >= matchRules.maxDurationSeconds) {
             this.finishMatch();
         }
     }
@@ -876,6 +1083,9 @@ export class RoomManager {
             session.lastSeenAt = Date.now();
             const room = session.currentRoomId ? this.rooms.get(session.currentRoomId) || null : null;
             if (room) {
+                if (room.matchStatus === roomStatuses.ended) {
+                    room.prepareForLobby();
+                }
                 room.addSession(session);
                 room.broadcastSnapshot(true);
             }
@@ -998,6 +1208,9 @@ export class RoomManager {
             return;
         }
         room.disconnectSession(session);
+        if (room.matchStatus !== roomStatuses.running) {
+            session.currentRoomId = null;
+        }
         if (room.canDelete()) {
             this.rooms.delete(room.id);
         }
@@ -1037,6 +1250,10 @@ export class RoomManager {
     moveSessionToRoom(session, room, weapon) {
         if (session.currentRoomId && session.currentRoomId !== room.id) {
             this.leaveCurrentRoom(session, false);
+        }
+
+        if (room.matchStatus === roomStatuses.ended) {
+            room.prepareForLobby();
         }
 
         room.addSession(session, weapon);

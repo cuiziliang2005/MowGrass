@@ -61,8 +61,18 @@ function createPlayer(selectedWeapon) {
 }
 
 export class GameEngine {
-    constructor(session) {
+    constructor(session, options = {}) {
         this.session = session;
+        const isLowPerformance = Boolean(options.isLowPerformance);
+        this.deviceProfile = {
+            isMobile: Boolean(options.isMobile),
+            lowPerformance: isLowPerformance,
+            maxOfflineMobs: options.isMobile ? (isLowPerformance ? 12 : 18) : 28,
+            maxProjectiles: options.isMobile ? (isLowPerformance ? 16 : 22) : 40,
+            initialOfflineMobs: options.isMobile ? (isLowPerformance ? 8 : 12) : 12,
+            offlineSpawnChance: isLowPerformance ? 0.03 : 0.05,
+            fogRadius: isLowPerformance ? 180 : 240,
+        };
         this.language = "zh";
         this.serverUrl = "";
         this.screenState = screenStates.menu;
@@ -206,7 +216,7 @@ export class GameEngine {
     }
 
     spawnInitialMobs() {
-        const baseCount = this.mode === "online" ? 4 : 12;
+        const baseCount = this.mode === "online" ? 4 : this.deviceProfile.initialOfflineMobs;
         for (let index = 0; index < baseCount; index += 1) {
             this.spawnMob();
         }
@@ -331,9 +341,12 @@ export class GameEngine {
         }
 
         const count = Math.min(1 + this.player.weapons.gun.level, 5);
-        const baseDirection = normalize(inputState.aimX, inputState.aimY);
+        const baseDirection = this.resolveAimDirection(inputState);
         const spread = count === 1 ? 0 : 0.36;
         for (let index = 0; index < count; index += 1) {
+            if (this.projectiles.length >= this.deviceProfile.maxProjectiles) {
+                break;
+            }
             const offset = count === 1 ? 0 : ((index / (count - 1)) - 0.5) * spread;
             const angle = Math.atan2(baseDirection.y, baseDirection.x) + offset;
             this.projectiles.push({
@@ -399,11 +412,11 @@ export class GameEngine {
     }
 
     maybeSpawnMob() {
-        const cap = this.mode === "online" ? 16 : 28;
+        const cap = this.mode === "online" ? 16 : this.deviceProfile.maxOfflineMobs;
         if (this.mobs.length >= cap) {
             return;
         }
-        const chance = this.mode === "online" ? 0.02 : 0.05;
+        const chance = this.mode === "online" ? 0.02 : this.deviceProfile.offlineSpawnChance;
         if (Math.random() < chance) {
             this.spawnMob();
         }
@@ -442,6 +455,43 @@ export class GameEngine {
         }
         this.player.weapons.poison.activeTimer = 3;
         this.player.weapons.poison.cooldown = 5;
+    }
+
+    resolveAimDirection(inputState) {
+        if (this.deviceProfile.isMobile && (inputState.autoAimRequested || !inputState.aimActive)) {
+            const target = this.findAutoAimTarget();
+            if (target) {
+                return normalize(target.x - this.player.x, target.y - this.player.y);
+            }
+        }
+        return normalize(inputState.aimX, inputState.aimY);
+    }
+
+    findAutoAimTarget() {
+        const liveRemotePlayers = this.remotePlayers.filter((candidate) => candidate.alive !== false);
+        const candidates = [...liveRemotePlayers, ...this.mobs];
+        if (!candidates.length) {
+            return null;
+        }
+
+        return candidates.reduce((closest, candidate) => {
+            if (!closest) {
+                return candidate;
+            }
+            return distance(candidate, this.player) < distance(closest, this.player) ? candidate : closest;
+        }, null);
+    }
+
+    findNearestMob() {
+        if (!this.mobs.length) {
+            return null;
+        }
+        return this.mobs.reduce((closest, mob) => {
+            if (!closest) {
+                return mob;
+            }
+            return distance(mob, this.player) < distance(closest, this.player) ? mob : closest;
+        }, null);
     }
 
     openUpgradeSelection() {
@@ -559,13 +609,17 @@ export class GameEngine {
             this.player.weapons = nextWeapons;
         }
 
-        this.remotePlayers = (roomState.players || []).filter((candidate) => candidate.id !== this.networkPlayerId).map((candidate) => ({
+        this.remotePlayers = (roomState.players || []).filter((candidate) => {
+            return candidate.id !== this.networkPlayerId && !candidate.isBot;
+        }).map((candidate) => ({
             ...candidate,
             radius: 24,
         }));
         this.pickups = roomState.pickups || [];
         this.projectiles = roomState.projectiles || [];
-        this.mobs = [];
+        this.mobs = (roomState.mobs || []).map((mob) => ({
+            ...mob,
+        }));
 
         if (roomState.matchStatus === "running") {
             this.connectionStatus = this.player.alive ? "statusMatch" : "statusSpectator";
@@ -582,7 +636,10 @@ export class GameEngine {
     }
 
     getOrbitBlades() {
-        const count = this.player.weapons.sword.level;
+        const count = Math.min(
+            this.player.weapons.sword.level,
+            this.deviceProfile.lowPerformance ? 3 : this.player.weapons.sword.level,
+        );
         const blades = [];
         for (let index = 0; index < count; index += 1) {
             const angle = this.elapsedSeconds * 3.4 + (index / Math.max(count, 1)) * Math.PI * 2;
@@ -596,6 +653,7 @@ export class GameEngine {
     }
 
     getHudViewModel() {
+        const poisonCooldown = this.player.weapons.poison.cooldown;
         return {
             health: this.player.health,
             maxHealth: this.player.maxHealth,
@@ -607,6 +665,10 @@ export class GameEngine {
             timer: formatTimer(this.elapsedSeconds),
             mapName: translate(this.language, this.currentMap.nameKey),
             statusKey: this.connectionStatus,
+            poisonCooldown,
+            poisonCooldownRatio: poisonCooldown > 0 ? poisonCooldown / 5 : 0,
+            skillButtonText: poisonCooldown > 0 ? `${poisonCooldown.toFixed(1)}s` : translate(this.language, "skillReady"),
+            fireButtonText: translate(this.language, "onlineButton"),
         };
     }
 
@@ -623,6 +685,8 @@ export class GameEngine {
             orbitBlades: this.getOrbitBlades(),
             poisonRadius: this.player.weapons.poison.level > 0 ? 70 + this.player.weapons.poison.level * 24 : 0,
             poisonActive: this.player.weapons.poison.activeTimer > 0,
+            fogRadius: this.deviceProfile.fogRadius,
+            reducedEffects: this.deviceProfile.lowPerformance,
             roomInfo: this.roomInfo,
         };
     }

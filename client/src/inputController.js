@@ -5,8 +5,9 @@ function clamp(value, min, max) {
 }
 
 export class InputController {
-    constructor(elements) {
+    constructor(elements, options = {}) {
         this.elements = elements;
+        this.isMobile = Boolean(options.isMobile);
         this.keyboard = new Set();
         this.state = {
             moveX: 0,
@@ -14,15 +15,29 @@ export class InputController {
             aimX: 1,
             aimY: 0,
             firing: false,
+            aimActive: false,
+            autoAimRequested: false,
             skillPressed: false,
             pausePressed: false,
         };
         this.joystickPointerId = null;
         this.aimPointerId = null;
+        this.firePointerId = null;
         this.bind();
     }
 
     bind() {
+        const touchTargets = [
+            this.elements.canvas,
+            this.elements.joystickZone,
+            this.elements.aimZone,
+        ];
+        for (const target of touchTargets) {
+            target?.addEventListener("touchmove", (event) => {
+                event.preventDefault();
+            }, { passive: false });
+        }
+
         window.addEventListener("keydown", (event) => {
             this.keyboard.add(event.code);
             if (event.code === "Space") {
@@ -44,7 +59,7 @@ export class InputController {
     bindJoystick() {
         const zone = this.elements.joystickZone;
         const stick = this.elements.joystickStick;
-        const radius = () => zone.clientWidth * 0.32;
+        const radius = () => zone.clientWidth * (this.isMobile ? 0.48 : 0.32);
 
         const updateStick = (clientX, clientY) => {
             const rect = zone.getBoundingClientRect();
@@ -92,7 +107,7 @@ export class InputController {
     bindAimPad() {
         const zone = this.elements.aimZone;
         const reticle = this.elements.aimReticle;
-        const radius = () => zone.clientWidth * 0.34;
+        const radius = () => zone.clientWidth * (this.isMobile ? 0.46 : 0.34);
 
         const updateAim = (clientX, clientY) => {
             const rect = zone.getBoundingClientRect();
@@ -111,6 +126,8 @@ export class InputController {
 
         zone.addEventListener("pointerdown", (event) => {
             this.aimPointerId = event.pointerId;
+            this.state.aimActive = true;
+            this.state.autoAimRequested = false;
             this.state.firing = true;
             zone.setPointerCapture(event.pointerId);
             updateAim(event.clientX, event.clientY);
@@ -125,6 +142,7 @@ export class InputController {
         const reset = (event) => {
             if (event.pointerId === this.aimPointerId) {
                 this.aimPointerId = null;
+                this.state.aimActive = false;
                 this.state.firing = false;
                 reticle.style.transform = "translate(-50%, -50%)";
             }
@@ -143,8 +161,11 @@ export class InputController {
             ) {
                 return;
             }
-            const relativeX = ((event.clientX - canvasRect.left) / canvasRect.width) * designWidth - designWidth / 2;
-            const relativeY = ((event.clientY - canvasRect.top) / canvasRect.height) * designHeight - designHeight / 2;
+            const scale = Math.max(canvasRect.width / designWidth, canvasRect.height / designHeight);
+            const visibleWidth = canvasRect.width / scale;
+            const visibleHeight = canvasRect.height / scale;
+            const relativeX = ((event.clientX - canvasRect.left) / canvasRect.width - 0.5) * visibleWidth;
+            const relativeY = ((event.clientY - canvasRect.top) / canvasRect.height - 0.5) * visibleHeight;
             const distance = Math.hypot(relativeX, relativeY) || 1;
             this.state.aimX = relativeX / distance;
             this.state.aimY = relativeY / distance;
